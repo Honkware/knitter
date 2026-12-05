@@ -105,9 +105,10 @@ class KnitterTests(unittest.TestCase):
 
             self.assertEqual(len(posts), 2)
             self.assertEqual(posts[0].source, "https://good.example")
-            self.assertIsNotNone(store.get_kv("cd:https://gated.example"))
+            self.assertIsNotNone(store.get_kv("cd:user:https://gated.example"))
+            self.assertIsNone(store.get_kv("cd:search:https://gated.example"))
 
-    def test_client_handles_404_empty_and_429_cooldown(self) -> None:
+    def test_client_handles_user_404_empty_and_429_cooldown(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             store = knitter.Store(pathlib.Path(tmp) / "test.db")
             client = knitter.RSSClient(store, instances=["https://one.example", "https://two.example"])
@@ -124,10 +125,153 @@ class KnitterTests(unittest.TestCase):
             with mock.patch.object(knitter, "_http_get", side_effect=fake_http), mock.patch.object(
                 knitter, "REQUEST_DELAY", 0.0
             ):
-                posts = client.search("rareterm", limit=5)
+                posts = client.user("missinguser", limit=5)
 
             self.assertEqual(posts, [])
-            self.assertIsNotNone(store.get_kv("cd:https://one.example"))
+            self.assertIsNotNone(store.get_kv("cd:user:https://one.example"))
+            self.assertIsNone(store.get_kv("cd:search:https://one.example"))
+
+    def test_search_cooldown_does_not_block_user_feeds(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = knitter.Store(pathlib.Path(tmp) / "test.db")
+            client = knitter.RSSClient(
+                store, instances=["https://netbub.example", "https://pixora.example"]
+            )
+
+            def fake_http(url: str, timeout: float = 8.0, headers=None):
+                if url.endswith("/robots.txt"):
+                    return b"User-agent: *\nAllow: /\n", {}
+                if url == "https://netbub.example/search/rss?f=tweets&q=test":
+                    return b"<html><title>Just a moment...</title></html>", {}
+                if url == "https://pixora.example/search/rss?f=tweets&q=test":
+                    return SAMPLE_RSS, {}
+                if url == "https://netbub.example/alice/rss":
+                    return SAMPLE_RSS, {}
+                raise AssertionError(f"unexpected url: {url}")
+
+            with mock.patch.object(knitter, "_http_get", side_effect=fake_http), mock.patch.object(
+                knitter, "REQUEST_DELAY", 0.0
+            ):
+                search_posts = client.search("test", limit=5)
+                user_posts = client.user("alice", limit=5)
+
+            self.assertEqual(len(search_posts), 2)
+            self.assertEqual(search_posts[0].source, "https://pixora.example")
+            self.assertIsNotNone(store.get_kv("cd:search:https://netbub.example"))
+            self.assertIsNone(store.get_kv("cd:user:https://netbub.example"))
+            self.assertEqual(len(user_posts), 2)
+            self.assertEqual(user_posts[0].source, "https://netbub.example")
+
+    def test_search_404_cools_down_and_fails_over(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = knitter.Store(pathlib.Path(tmp) / "test.db")
+            client = knitter.RSSClient(
+                store, instances=["https://mizuki.example", "https://pixora.example"]
+            )
+            calls: list[str] = []
+
+            def fake_http(url: str, timeout: float = 8.0, headers=None):
+                calls.append(url)
+                if url.endswith("/robots.txt"):
+                    return b"User-agent: *\nAllow: /\n", {}
+                if url.startswith("https://mizuki.example/search/rss"):
+                    raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(b""))
+                if url.startswith("https://pixora.example/search/rss"):
+                    return SAMPLE_RSS, {}
+                if url == "https://mizuki.example/alice/rss":
+                    return SAMPLE_RSS, {}
+                raise AssertionError(f"unexpected url: {url}")
+
+            with mock.patch.object(knitter, "_http_get", side_effect=fake_http), mock.patch.object(
+                knitter, "REQUEST_DELAY", 0.0
+            ):
+                search_posts = client.search("qwen", limit=5)
+                user_posts = client.user("alice", limit=5)
+
+            self.assertEqual(len(search_posts), 2)
+            self.assertEqual(search_posts[0].source, "https://pixora.example")
+            self.assertIsNotNone(store.get_kv("cd:search:https://mizuki.example"))
+            self.assertIsNone(store.get_kv("cd:user:https://mizuki.example"))
+            self.assertEqual(len(user_posts), 2)
+            self.assertEqual(user_posts[0].source, "https://mizuki.example")
+            self.assertIn("https://pixora.example/search/rss?f=tweets&q=qwen", calls)
+
+    def test_parse_rss_extracts_images_and_pull_images_fails_over(self) -> None:
+        rss_with_img = b"""<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <item>
+      <title>Photo post</title>
+      <dc:creator>@maren</dc:creator>
+      <description>&lt;p&gt;Look at this chart&lt;/p&gt;&lt;img src="https://gated.example/pic/media%2Fchart.png" /&gt;</description>
+      <pubDate>Tue, 24 Nov 2026 15:00:00 GMT</pubDate>
+      <link>https://gated.example/maren/status/999#m</link>
+    </item>
+  </channel>
+</rss>
+"""
+        posts = knitter._parse_rss(rss_with_img, "https://gated.example", limit=5)
+        self.assertEqual(posts[0].images, ["https://gated.example/pic/media%2Fchart.png"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            store = knitter.Store(tmp_path / "test.db")
+            store.save_posts(posts)
+            reloaded = store.all_posts(limit=5)
+            self.assertEqual(reloaded[0].images, posts[0].images)
+
+            client = knitter.RSSClient(
+                store, instances=["https://gated.example", "https://pixora.example"]
+            )
+            png_bytes = b"\x89PNG\r\n\x1a\nfake"
+
+            def fake_http(url: str, timeout: float = 8.0, headers=None):
+                if url.endswith("/robots.txt"):
+                    return b"User-agent: *\nAllow: /\n", {}
+                if url == "https://gated.example/pic/media%2Fchart.png":
+                    return b"<html>Verify</html>", {"Content-Type": "text/html"}
+                if url == "https://pixora.example/pic/media%2Fchart.png":
+                    return png_bytes, {"Content-Type": "image/png"}
+                raise AssertionError(f"unexpected url: {url}")
+
+            with mock.patch.object(knitter, "_http_get", side_effect=fake_http), mock.patch.object(
+                knitter, "REQUEST_DELAY", 0.0
+            ):
+                saved = client.pull_images(reloaded, tmp_path / "imgs")
+
+            self.assertIn("https://x.com/maren/status/999", saved)
+            saved_path = saved["https://x.com/maren/status/999"][0]
+            self.assertEqual(saved_path.suffix, ".png")
+            self.assertEqual(saved_path.read_bytes(), png_bytes)
+            self.assertIsNotNone(store.get_kv("cd:media:https://gated.example"))
+            self.assertIsNone(store.get_kv("cd:user:https://gated.example"))
+
+    def test_probe_reports_all_instance_endpoints(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = knitter.Store(pathlib.Path(tmp) / "test.db")
+            client = knitter.RSSClient(
+                store, instances=["https://mizuki.example", "https://pixora.example"]
+            )
+
+            def fake_http(url: str, timeout: float = 8.0, headers=None):
+                if url.endswith("/robots.txt"):
+                    return b"User-agent: *\nAllow: /\n", {}
+                if url == "https://mizuki.example/search/rss?f=tweets&q=test":
+                    raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(b""))
+                return SAMPLE_RSS, {}
+
+            with mock.patch.object(knitter, "_http_get", side_effect=fake_http), mock.patch.object(
+                knitter, "REQUEST_DELAY", 0.0
+            ):
+                report = client.probe(handle="alice", query="test")
+
+            self.assertEqual(
+                report,
+                [
+                    {"instance": "https://mizuki.example", "user": "ok", "search": "HTTP 404"},
+                    {"instance": "https://pixora.example", "user": "ok", "search": "ok"},
+                ],
+            )
 
 
 if __name__ == "__main__":
