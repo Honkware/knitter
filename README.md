@@ -27,7 +27,7 @@ knitter --status
 
 Each post comes with its outbound `links`, full-size `images` and `videos` (in `--json`, and listed under the post in text mode). `--media DIR` saves the images as `DIR/<handle>/<status id>_<n>.<ext>`.
 
-Run `knitter --help` for flags. Optional env vars: `KNITTER_DB` (default `~/.cache/knitter/knitter.db`), `KNITTER_DELAY` (default `1.5`s), `KNITTER_PREFER` (comma-separated instances tried before discovered ones), `KNITTER_SELF_DELAY` (default `0.25`s, for self-hosted instances).
+Run `knitter --help` for flags. Optional env vars: `KNITTER_DB` (default `~/.cache/knitter/knitter.db`), `KNITTER_DELAY` (default `1.5`s), `KNITTER_PREFER` (comma-separated instances tried before discovered ones), `KNITTER_SELF_DELAY` (default `0.25`s, for instances on loopback or a private network).
 
 ## Rate limits
 
@@ -38,22 +38,6 @@ Ways to need fewer requests:
 - `-u a -u b --since ... --until ...` turns many handles into a few `from:` searches.
 - Feeds stay cached for as long as the instance's `<ttl>` asks (Nitter sends 40 minutes), and searches that end two or more days ago never expire.
 - When every instance is cooling down the CLI serves the cached copy of a feed, and `--wait MIN` waits out a short cooldown.
-
-## Self-hosted Nitter
-
-Public instances are few and rate limit hard. `deploy/nitter` runs a private Nitter bound to `127.0.0.1:8080`. Nitter needs at least one logged-in X session; use a spare account, since X can lock accounts used this way.
-
-```bash
-cd deploy/nitter
-cp nitter.example.conf nitter.conf   # set hmacKey to the output of: openssl rand -hex 32
-# sessions.jsonl: one {"kind": "cookie", "username": ..., "id": ..., "auth_token": ..., "ct0": ...} per line,
-# made with tools/create_session_browser.py from github.com/zedeus/nitter
-docker compose up -d
-export KNITTER_PREFER=http://127.0.0.1:8080
-knitter --status
-```
-
-`nitter.conf` and `sessions.jsonl` are git-ignored. knitter skips the `robots.txt` check for loopback and private-network hosts (Nitter's default one disallows everything) and paces them at `KNITTER_SELF_DELAY`.
 
 ## Tests
 

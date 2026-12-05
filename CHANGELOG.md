@@ -9,7 +9,7 @@
 - `--since/--until` with several `-u` handles folds them into `(from:a OR from:b ...)` searches, five handles per request.
 - Feeds are cached for the channel's `<ttl>` when it is longer than 15 minutes (Nitter sends 40), and searches whose `until:` date is two or more days back are cached forever; `--max-age` overrides both.
 - A failed feed falls back to its cached copy in the CLI, and one failed feed no longer aborts the rest. `--wait MIN` sleeps through a short cooldown instead.
-- `KNITTER_PREFER` puts instances (e.g. a self-hosted one) ahead of discovered ones. Loopback and private hosts skip `robots.txt` and pace at `KNITTER_SELF_DELAY` (0.25 s). `deploy/nitter` holds a loopback-only compose setup.
+- `KNITTER_PREFER` puts instances (e.g. a self-hosted one) ahead of discovered ones. Loopback and private hosts skip `robots.txt` and pace at `KNITTER_SELF_DELAY` (0.25 s).
 
 ## 0.1.0 - 2026-11-24
 
