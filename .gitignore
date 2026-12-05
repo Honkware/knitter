@@ -9,3 +9,5 @@ build/
 *.db-wal
 *.db-shm
 .DS_Store
+deploy/nitter/nitter.conf
+deploy/nitter/sessions.jsonl

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 - 2026-12-05
+
+- Posts carry `links`, `images` (full-size `name=orig` twimg URLs, `/pic/` proxy paths unwrapped) and `videos`; truncated link labels are expanded to the full URL in `text`. `--media DIR` downloads images.
+- Per-instance exponential cooldown (90 s doubling to 1 h, reset on success) replaces the flat 1 h block; `Retry-After` is honored in seconds or HTTP-date form.
+- Per-instance AIMD pacing shared through the database, so concurrent knitter processes stay polite together. `--status` shows cooldowns, strikes and pace.
+- `-p/--pages` follows Nitter's `Min-Id` cursor past the first page.
+- `--since/--until` with several `-u` handles folds them into `(from:a OR from:b ...)` searches, five handles per request.
+- Searches whose `until:` date is two or more days back are cached forever; `--max-age` overrides the feed TTL.
+- A failed feed falls back to its cached copy in the CLI, and one failed feed no longer aborts the rest. `--wait MIN` sleeps through a short cooldown instead.
+- `KNITTER_PREFER` puts instances (e.g. a self-hosted one) ahead of discovered ones. Loopback and private hosts skip `robots.txt` and pace at `KNITTER_SELF_DELAY` (0.25 s). `deploy/nitter` holds a loopback-only compose setup.
+
 ## 0.1.0 - 2026-11-24
 
 - Initial release with polite Nitter RSS fetching (`robots.txt`, `ETag`/`If-Modified-Since`, 15-minute feed cache, 1-hour host cooldowns).
