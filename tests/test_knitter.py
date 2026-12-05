@@ -290,6 +290,23 @@ class KnitterTests(unittest.TestCase):
                 self.assertEqual(len(client.user("dev", stale_ok=True)), 2)
             self.assertGreater(client.next_open(), time.time())
 
+    def test_channel_ttl_extends_cache_lifetime(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            store = knitter.Store(pathlib.Path(tmp) / "test.db")
+            client = knitter.RSSClient(store, instances=["https://one.example"])
+            key = hashlib.sha256(b"/dev/rss").hexdigest()[:24]
+            ttl_rss = SAMPLE_RSS.replace(b"<channel>", b"<channel><ttl>40</ttl>")
+            store.set_feed(key, "https://one.example", None, None, ttl_rss.decode())
+            store.db.execute("UPDATE feeds SET ts = ?", (time.time() - 30 * 60,))
+
+            with mock.patch.object(knitter, "_http_get", side_effect=AssertionError("network")):
+                self.assertEqual(len(client.user("dev")), 2)
+
+            store.db.execute("UPDATE feeds SET ts = ?", (time.time() - 41 * 60,))
+            store.set_kv("cd:https://one.example", time.time() + 600)
+            with self.assertRaises(RuntimeError):
+                client.user("dev")
+
     def test_closed_date_windows_never_expire(self) -> None:
         old = (dt.date.today() - dt.timedelta(days=10)).isoformat()
         today = dt.date.today().isoformat()

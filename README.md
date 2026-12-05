@@ -36,7 +36,7 @@ Every instance gets its own pace and cooldown, stored in the database so separat
 Ways to need fewer requests:
 
 - `-u a -u b --since ... --until ...` turns many handles into a few `from:` searches.
-- Searches that end two or more days ago never change, so their cached feeds never expire.
+- Feeds stay cached for as long as the instance's `<ttl>` asks (Nitter sends 40 minutes), and searches that end two or more days ago never expire.
 - When every instance is cooling down the CLI serves the cached copy of a feed, and `--wait MIN` waits out a short cooldown.
 
 ## Self-hosted Nitter

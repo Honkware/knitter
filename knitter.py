@@ -54,6 +54,7 @@ _TOKEN_RE = re.compile(r'\(|\)|"[^"]+"|[^\s()]+')
 _ANCHOR_RE = re.compile(r'<a\s[^>]*href="([^"]+)"[^>]*>(.*?)</a>', re.S)
 _SRC_RE = re.compile(r'<(img|video|source)\s[^>]*src="([^"]+)"')
 _UNTIL_RE = re.compile(r"until:(\d{4}-\d{2}-\d{2})")
+_TTL_RE = re.compile(r"<ttl>\s*(\d+)\s*</ttl>")
 
 
 @dataclass
@@ -432,7 +433,11 @@ class RSSClient:
     ) -> tuple[list[Post], str]:
         key = hashlib.sha256(path.encode()).hexdigest()[:24]
         cached = self.store.get_feed(key)
-        ttl = feed_ttl(path) if max_age is None else max_age
+        ttl = max_age
+        if ttl is None:
+            # The channel <ttl> (minutes) is how long the instance asks readers to cache.
+            m = _TTL_RE.search(cached[3][:2048]) if cached else None
+            ttl = feed_ttl(path, max(FEED_TTL, int(m.group(1)) * 60 if m else 0))
         if cached and (time.time() - cached[4]) < ttl:
             posts = _parse_rss(cached[3].encode(), cached[0], limit)
             return self.store.save_posts(posts), self.store.get_kv(f"cur:{key}") or ""
