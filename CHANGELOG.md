@@ -10,6 +10,7 @@
 - Feeds are cached for the channel's `<ttl>` when it is longer than 15 minutes (Nitter sends 40), and searches whose `until:` date is two or more days back are cached forever; `--max-age` overrides both.
 - A failed feed falls back to its cached copy in the CLI, and one failed feed no longer aborts the rest. `--wait MIN` sleeps through a short cooldown instead.
 - TLS verifies against `KNITTER_CA_BUNDLE` or `certifi` when available instead of the OS store, which on some Windows machines fails Let's Encrypt hosts with "certificate has expired".
+- A `404` from one instance no longer ends the lookup: the next instance is tried, and the feed is only treated as empty when none has it. Instances with search RSS switched off are skipped for searches for a day.
 - `KNITTER_PREFER` puts instances (e.g. a self-hosted one) ahead of discovered ones. Loopback and private hosts skip `robots.txt` and pace at `KNITTER_SELF_DELAY` (0.25 s).
 
 ## 0.1.0 - 2026-11-24

@@ -165,6 +165,28 @@ class KnitterTests(unittest.TestCase):
             self.assertEqual(posts, [])
             self.assertIsNotNone(store.get_kv("cd:https://one.example"))
 
+    def test_404_on_one_instance_falls_through_to_the_next(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            store = knitter.Store(pathlib.Path(tmp) / "test.db")
+            client = knitter.RSSClient(store, instances=["https://nosearch.example", "https://good.example"])
+
+            def fake_http(url: str, timeout: float = 8.0, headers=None):
+                if url.endswith("/robots.txt"):
+                    return b"", {}
+                if url.startswith("https://nosearch.example/"):
+                    raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(b""))
+                return SAMPLE_RSS, {}
+
+            with mock.patch.object(knitter, "_http_get", side_effect=fake_http), mock.patch.object(
+                knitter, "REQUEST_DELAY", 0.0
+            ):
+                posts = client.search("rareterm", limit=5)
+
+            self.assertEqual(len(posts), 2)
+            self.assertEqual(posts[0].source, "https://good.example")
+            # Search RSS being off is remembered, so the next search skips that host.
+            self.assertTrue(store.get_kv("nosearch:https://nosearch.example"))
+
     def test_extract_keeps_links_and_full_size_images(self) -> None:
         posts = knitter._parse_rss(MEDIA_RSS, "https://nitter.example.org", limit=10)
         self.assertEqual(len(posts), 2)

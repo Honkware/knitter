@@ -466,7 +466,12 @@ class RSSClient:
             return self.store.save_posts(posts), self.store.get_kv(f"cur:{key}") or ""
 
         errors: list[str] = []
+        missing = ""
+        kind = "search" if path.startswith("/search") else "feed"
         for base in self.instances:
+            if self.store.get_kv(f"no{kind}:{base}", max_age=86400):
+                errors.append(f"{base}: no {kind} RSS")
+                continue
             if until := self.cooling_until(base):
                 errors.append(f"{base}: cooldown {(until - time.time()) / 60:.0f}m")
                 continue
@@ -513,8 +518,13 @@ class RSSClient:
                     posts = _parse_rss(cached[3].encode(), base, limit)
                     return self.store.save_posts(posts), self.store.get_kv(f"cur:{key}") or ""
                 if exc.code == 404:
-                    self.store.set_feed(key, base, None, None, "<rss><channel></channel></rss>")
-                    return [], ""
+                    # One instance's 404 may just mean that feed type is switched
+                    # off there; only call the feed empty if no instance has it.
+                    missing = missing or base
+                    if kind == "search":
+                        self.store.set_kv(f"no{kind}:{base}", True)
+                    errors.append(f"{base}: HTTP 404")
+                    continue
                 if exc.code in (401, 403, 429):
                     self._cooldown(base, retry_after=_retry_after(_header(exc.headers, "Retry-After")))
                 elif exc.code >= 500:
@@ -523,6 +533,9 @@ class RSSClient:
             except Exception as exc:
                 errors.append(f"{base}: {exc}")
 
+        if missing:
+            self.store.set_feed(key, missing, None, None, "<rss><channel></channel></rss>")
+            return [], ""
         if stale_ok and cached:
             age = (time.time() - cached[4]) / 60
             print(f"knitter: serving {age:.0f}m old cache for {path}", file=sys.stderr)
