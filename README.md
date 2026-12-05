@@ -27,7 +27,7 @@ knitter --status
 
 Each post comes with its outbound `links`, full-size `images` and `videos` (in `--json`, and listed under the post in text mode). `--media DIR` saves the images as `DIR/<handle>/<status id>_<n>.<ext>`.
 
-Run `knitter --help` for flags. Optional env vars: `KNITTER_DB` (default `~/.cache/knitter/knitter.db`), `KNITTER_DELAY` (default `1.5`s), `KNITTER_PREFER` (comma-separated instances tried before discovered ones), `KNITTER_SELF_DELAY` (default `0.25`s, for instances on loopback or a private network).
+Run `knitter --help` for flags. Optional env vars: `KNITTER_DB` (default `~/.cache/knitter/knitter.db`), `KNITTER_DELAY` (default `1.5`s), `KNITTER_PREFER` (comma-separated instances tried before discovered ones), `KNITTER_SELF_DELAY` (default `0.25`s, for instances on loopback or a private network). TLS is verified against `KNITTER_CA_BUNDLE`, else `certifi`'s bundle if installed, else the system store.
 
 ## Rate limits
 

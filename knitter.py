@@ -13,6 +13,7 @@ import os
 import pathlib
 import re
 import sqlite3
+import ssl
 import sys
 import time
 import urllib.error
@@ -178,6 +179,28 @@ def _unique(*seqs: list[str] | tuple[str, ...]) -> list[str]:
     return list(dict.fromkeys(u.rstrip("/") for seq in seqs for u in seq if u))
 
 
+def _tls_context() -> ssl.SSLContext:
+    """Verify against one CA file when available instead of the OS store.
+
+    Some Windows stores still hold an expired ISRG Root X1 cross-sign that
+    OpenSSL prefers over the valid chain, failing Let's Encrypt hosts with
+    "certificate has expired". A single Mozilla bundle avoids that; hostname
+    and chain checks stay on either way.
+    """
+    cafile = os.environ.get("KNITTER_CA_BUNDLE")
+    if not cafile:
+        try:
+            import certifi
+
+            cafile = certifi.where()
+        except ImportError:
+            pass
+    return ssl.create_default_context(cafile=cafile)
+
+
+TLS_CONTEXT = _tls_context()
+
+
 def _http_get(
     url: str,
     timeout: float = HTTP_TIMEOUT,
@@ -185,7 +208,7 @@ def _http_get(
 ) -> tuple[bytes, dict[str, str]]:
     hdrs = {"User-Agent": USER_AGENT, **(headers or {})}
     req = urllib.request.Request(url, headers=hdrs)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=timeout, context=TLS_CONTEXT) as resp:
         return resp.read(), dict(resp.headers.items())
 
 

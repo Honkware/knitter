@@ -327,6 +327,15 @@ class KnitterTests(unittest.TestCase):
         )
         self.assertEqual(knitter.from_queries(["a"]), ["(from:a)"])
 
+    def test_tls_context_verifies_against_bundle_only(self) -> None:
+        bundle = pathlib.Path(__file__).with_name("no_such_bundle.pem")
+        with mock.patch.dict(knitter.os.environ, {"KNITTER_CA_BUNDLE": str(bundle)}):
+            with self.assertRaises(FileNotFoundError):
+                knitter._tls_context()
+        ctx = knitter.TLS_CONTEXT
+        self.assertEqual(ctx.verify_mode, knitter.ssl.CERT_REQUIRED)
+        self.assertTrue(ctx.check_hostname)
+
     def test_owned_hosts(self) -> None:
         for url in ("http://127.0.0.1:8080", "http://localhost:8080", "http://192.168.1.9", "http://nitter.local"):
             self.assertTrue(knitter.is_owned(url), url)
